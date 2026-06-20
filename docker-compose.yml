@@ -1,0 +1,30 @@
+version: "3.8"
+
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: db
+      DB_NAME: cms_prod
+      DB_USER: cms_admin
+      DB_PASSWORD: Pr0dCMS!winter2024
+    depends_on:
+      - db
+
+  db:
+    image: mysql:5.7
+    environment:
+      MYSQL_DATABASE: cms_prod
+      MYSQL_USER: cms_admin
+      MYSQL_PASSWORD: Pr0dCMS!winter2024
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro
+      - dbdata:/var/lib/mysql
+
+volumes:
+  dbdata:

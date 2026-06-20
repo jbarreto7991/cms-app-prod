@@ -1,38 +1,45 @@
 # cms-app-prod
 
-Web frontend for the legacy CMS (login + admin entrypoints). Thin Flask service
-that renders the login page and forwards authenticated sessions to the CMS
-backend. Request logs are emitted as JSON lines for the ops log pipeline.
+Frontend + thin backend for the corporate CMS (login, admin entrypoints, request
+logging). Talks to the legacy WordPress-schema MySQL database.
 
-## Requirements
+## Stack
 
-- Python 3.11+
-- See `requirements.txt`
+- Python 3.11 / Flask
+- MySQL 5.7 (WP-compatible schema)
+- gunicorn behind nginx in prod
 
-## Run locally
+## Layout
+
+```
+app.py          request handling + login page
+auth.py         password verification (phpass + legacy md5)
+models.py       SQL the frontend uses
+db.py           MySQL connection
+config.py       settings (reads env, has defaults)
+backup.py       nightly uploads job
+sql/            schema.sql + seed.sql
+```
+
+## Local dev
+
+```bash
+docker compose up --build      # web on :8000, mysql on :3306
+```
+
+or without docker:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python app.py            # http://127.0.0.1:8000
+mysql -u root -p cms_prod < sql/schema.sql
+mysql -u root -p cms_prod < sql/seed.sql
+cp .env.example .env
+python app.py
 ```
 
-## Production
+## Notes
 
-Served behind nginx via gunicorn:
-
-```bash
-gunicorn -w 4 -b 127.0.0.1:8000 app:app
-```
-
-## Configuration
-
-| Env var   | Default                     | Description                 |
-|-----------|-----------------------------|-----------------------------|
-| `CMS_LOG` | `/var/log/cms-app/app.log`  | Path for the JSON request log |
-
-## TODO
-
-- Wire the auth backend to the CMS user store.
-- Move the S3 backups job credentials into Secrets Manager.
-- Add rate limiting on `/wp-login.php`.
+- Auth still falls back to raw md5 for a handful of pre-2020 accounts; migrate them.
+- `backup.py` runs from cron at 03:00. Creds need to move to Secrets Manager.
+- Rate limiting on `/wp-login.php` is still TODO.
