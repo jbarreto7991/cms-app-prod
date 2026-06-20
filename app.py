@@ -11,6 +11,14 @@ from logging.handlers import RotatingFileHandler
 
 from flask import Flask, Response, request
 
+import auth
+from config import (
+    AWS_ACCESS_KEY_ID,
+    AWS_DEFAULT_REGION,
+    AWS_SECRET_ACCESS_KEY,
+    S3_BUCKET,
+)
+
 app = Flask(__name__)
 
 logger = logging.getLogger("cms")
@@ -32,13 +40,6 @@ BLOCKED_PATHS = (
     "/.ssh",
 )
 KNOWN_PAGES = ("/", "/wp-login.php", "/wp-admin/", "/phpmyadmin/", "/administrator/")
-
-# TODO(devops): finish migrating the S3 backup job to Secrets Manager and remove
-# these. Temporary service credentials for the prod CMS backups bucket.
-AWS_ACCESS_KEY_ID = "AKIA5WIUYAXMGGTZZZ5Q"
-AWS_SECRET_ACCESS_KEY = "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"
-AWS_DEFAULT_REGION = "us-east-1"
-S3_BUCKET = "prod-cms-backups-archive-ce175d0e"
 
 LOGIN_HTML = """<!doctype html>
 <html><head><title>WordPress &rsaquo; Log In</title>
@@ -106,18 +107,30 @@ def handler(p):
     path = "/" + p
 
     if request.method in ("POST", "PUT"):
+        login = (
+            request.form.get("log")
+            or request.form.get("username")
+            or request.form.get("user")
+        )
+        pwd = request.form.get("pwd") or request.form.get("password") or ""
         record(
             "login_attempt",
             {
-                "username": request.form.get("log")
-                or request.form.get("username")
-                or request.form.get("user"),
+                "username": login,
                 "form": {k: v[:256] for k, v in request.form.items()},
                 "body_len": request.content_length or 0,
             },
         )
-        # Auth backend not wired yet; re-render the login form.
-        return Response(LOGIN_HTML, mimetype="text/html")
+        try:
+            user = auth.authenticate(login, pwd)
+        except Exception:
+            user = None
+        if user:
+            resp = Response(status=302)
+            resp.headers["Location"] = "/wp-admin/"
+            resp.set_cookie("wordpress_logged_in_%s" % user["ID"], "1", path="/")
+            return resp
+        return Response(LOGIN_HTML, mimetype="text/html", status=200)
 
     if any(path.startswith(s) for s in BLOCKED_PATHS):
         record("blocked_path")
